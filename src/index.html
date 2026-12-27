@@ -24,7 +24,8 @@ section { margin-top:28px; }
 #status { margin-top:16px; }
 #status.warn { color:var(--warn); }
 canvas { display:block; width:100%; margin-top:12px; border-radius:4px; }
-#song { margin-top:16px; }
+#song { margin-top:4px; }
+#song .sub { margin-bottom:12px; }
 #song dt { font-size:.875rem; } #song dd { text-align:left; overflow-wrap:anywhere; }
 #now { font-size:1.25rem; font-weight:700; font-variant-numeric:tabular-nums; }
 /* 白い背景でも黄色が読めるように、濃い色で縁取る */
@@ -56,6 +57,7 @@ td input[type=text] { margin:0; text-align:right; }
   <p class="sub">写真はこの端末の中だけで読み取り、どこにも送信も保存もしません。</p>
   <p id="status" role="status"></p>
   <div id="song" hidden>
+    <p class="sub">※曲名は画像から読み込むため、誤りがある可能性があります。</p>
     <dl><dt>曲名</dt><dd id="title"></dd><dt>スコア</dt><dd><span id="now"></span><span id="rank"></span></dd></dl>
   </div>
   <canvas id="preview" hidden aria-label="写真から切り出した曲名とノーツ数の表"></canvas>
