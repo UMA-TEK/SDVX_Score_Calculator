@@ -1,0 +1,2 @@
+# SDVX_Score_Calculator
+ボルテのリザルト画像からニア許容を計算するやつです
