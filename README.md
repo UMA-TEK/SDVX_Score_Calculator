@@ -1,6 +1,8 @@
 # SDVX_Score_Calculator
 ボルテのリザルト画像からニア許容を計算するやつです
 
+使う: https://uma-tek.github.io/SDVX_Score_Calculator/
+
 SOUND VOLTEXのリザルト写真から曲名とノーツ数を読み取り、目標スコアに対するニア許容を計算するWebページです。アーケード版(∇)とPC版のリザルト画面に対応しています。
 
 - 使うファイルは `index.html` と `ocr.js` です。同じ場所に置いて `index.html` をブラウザで開けば動きます。
