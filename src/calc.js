@@ -19,6 +19,8 @@
 
   const score = (total, near, error) => Math.floor((MAX * total * 2 - MAX * (near + error * 2)) / (total * 2));
 
+  const grade = s => (GRADES.find(g => s >= g[1]) || ['D'])[0];
+
   function plan(total, near, error, target) {
     const allow = allowance(total, target), used = near + error * 2;
     const nearLeft = allow - error * 2;                   // エラー数そのままで出せるニア数
@@ -29,5 +31,5 @@
       reduceError: errorLeft < 0 ? null : Math.max(0, error - errorLeft), errorLeft,
     };
   }
-  return { MAX, GRADES, perNear, allowance, score, plan };
+  return { MAX, GRADES, perNear, allowance, score, grade, plan };
 });

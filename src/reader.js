@@ -14,8 +14,8 @@
   const LAYOUTS = {
     arcade: {
       box: [30, 1126, 990, 1342],
-      band: [30, 912, 990, 985],                 // 曲名とアーティストの帯(見比べ用)
-      title: [341, 915.5, 797, 945.5], artist: [398, 952, 797, 981.5],
+      band: [30, 912, 990, 949],                 // 曲名の帯(見比べ用)
+      title: [341, 915.5, 797, 945.5],
       masks: [[172, 1146, 268, 1169], [280, 1146, 377, 1169], [389, 1146, 485, 1169],
         [172, 1175, 268, 1198], [172, 1205, 268, 1228], [172, 1234, 268, 1257],
         [280, 1234, 377, 1257], [389, 1234, 485, 1257], [253, 1264, 350, 1287], [30, 1289, 520, 1342],
@@ -24,8 +24,8 @@
     },
     pc: {
       box: [20, 1210, 1010, 1456],
-      band: [20, 997, 1010, 1066],
-      title: [389, 1000.5, 915, 1028.5], artist: [389, 1036, 890, 1063.5],
+      band: [20, 997, 1010, 1032],
+      title: [389, 1000.5, 915, 1028.5],
       masks: [[168, 1239, 262, 1262], [272, 1239, 367, 1262], [378, 1239, 472, 1262],
         [168, 1266, 262, 1289], [168, 1293, 262, 1316], [168, 1320, 262, 1343],
         [272, 1320, 367, 1343], [378, 1320, 472, 1343], [278, 1360, 380, 1385], [20, 1392, 485, 1456],
@@ -403,12 +403,12 @@
       const cellsRead = {};
       for (const c of loc.P.L.cells) cellsRead[c.name] = readCell(loc.pyr, loc.H, c, tpl[loc.key]);
       const quality = Math.min(...Object.values(cellsRead).map(c => c.quality));
-      return { ok: true, layout: loc.key, score: loc.score, quality, H: loc.H, box: loc.P.L.box, band: loc.P.L.band, title: loc.P.L.title, artist: loc.P.L.artist, ...reconcile(cellsRead) };
+      return { ok: true, layout: loc.key, score: loc.score, quality, H: loc.H, box: loc.P.L.box, band: loc.P.L.band, title: loc.P.L.title, ...reconcile(cellsRead) };
     }
     return { locate, read };
   }
 
-  // 曲名などの1行を、文字認識しやすい「白地に黒文字」の画像にして返す。写真に写っていなければ null
+  // 曲名の1行を、文字認識しやすい「白地に黒文字」の画像にして返す。写真に写っていなければ null
   function textImage(photo, H, box) {
     const S = 2, w = Math.round((box[2] - box[0]) * S), h = Math.round((box[3] - box[1]) * S), mx = 16, my = 12;
     const im = warp([photo, half(photo)], H, box, S, w, h);

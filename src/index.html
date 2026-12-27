@@ -26,6 +26,7 @@ section { margin-top:28px; }
 canvas { display:block; width:100%; margin-top:12px; border-radius:4px; }
 #song { margin-top:16px; }
 #song dt { font-size:.875rem; } #song dd { text-align:left; overflow-wrap:anywhere; }
+#now { display:inline-block; padding:2px 12px; border-radius:6px; background:var(--text); color:#ffe14d; font-size:1.25rem; font-weight:700; font-variant-numeric:tabular-nums; }
 #song dl { grid-template-columns:auto 1fr; align-items:baseline; }
 .row { display:flex; gap:12px; }
 .row > * { flex:1; min-width:0; }
@@ -53,7 +54,7 @@ td input[type=text] { margin:0; text-align:right; }
   <p class="sub">写真はこの端末の中だけで読み取り、どこにも送信も保存もしません。</p>
   <p id="status" role="status"></p>
   <div id="song" hidden>
-    <dl><dt>曲名</dt><dd id="title"></dd><dt>アーティスト</dt><dd id="artist"></dd></dl>
+    <dl><dt>曲名</dt><dd id="title"></dd><dt>スコア</dt><dd><span id="now"></span></dd></dl>
   </div>
   <canvas id="preview" hidden aria-label="写真から切り出した曲名とノーツ数の表"></canvas>
 
@@ -149,11 +150,13 @@ td input[type=text] { margin:0; text-align:right; }
     $('target').setAttribute('aria-invalid', String(!ok));
     box.replaceChildren();
     $('summary').hidden = !c;
+    const now = c && C.score(c.total, c.near, c.error);
+    $('now').textContent = c ? fmt(now) + ' ' + C.grade(now) : '-';
     if (c) {
       $('total').textContent = fmt(c.total);
       $('per').textContent = C.perNear(c.total).toLocaleString('ja-JP', { minimumFractionDigits: 3 }) + '点';
       $('ne').textContent = c.near + ' / ' + c.error;
-      $('score').textContent = fmt(C.score(c.total, c.near, c.error));
+      $('score').textContent = fmt(now);
     }
     if (!ok) { const p = document.createElement('p'); p.className = 'allow'; p.textContent = '目標スコアは0〜10,000,000で入力してください。'; box.append(p); return; }
     if (!c) return;
@@ -274,7 +277,7 @@ td input[type=text] { margin:0; text-align:right; }
     out.hidden = false;
   }
 
-  /* ---------- 曲名とアーティスト ---------- */
+  /* ---------- 曲名 ---------- */
   // 文字認識の部品(ocr.js)は大きいので、最初の写真を選んだときにだけ読み込む
   let ocr = null;
   function loadOcr() {
@@ -291,23 +294,18 @@ td input[type=text] { margin:0; text-align:right; }
   async function readSong(src, r, id) {
     const g = src.getContext('2d').getImageData(0, 0, src.width, src.height);
     const gray = SdvxReader.grayFromRgba(g.data, g.width, g.height);
-    const lines = ['title', 'artist'].map(k => [$(k), SdvxReader.textImage(gray, r.H, r[k])]);
-    for (const [el, im] of lines) el.textContent = im ? '読み取り中です…' : '写真に写っていません';
+    const im = SdvxReader.textImage(gray, r.H, r.title), el = $('title');
+    el.textContent = im ? '読み取り中です…' : '写真に写っていません';
     $('song').hidden = false;
-    if (!lines.some(l => l[1])) return;
-    let reader = null;
-    try { reader = await loadOcr(); } catch (e) { /* 下で「読み取れませんでした」と表示する */ }
-    for (const [el, im] of lines) {
-      if (!im) continue;
-      let text = '';
-      if (reader) try {
-        const c = document.createElement('canvas'); c.width = im.w; c.height = im.h;
-        c.getContext('2d').putImageData(new ImageData(im.rgba, im.w, im.h), 0, 0);
-        text = tidy(await reader(c));
-      } catch (e) { text = ''; }
-      if (id !== job) return;
-      el.textContent = text || '読み取れませんでした(下の画像で確認できます)';
-    }
+    if (!im) return;
+    let text = '';
+    try {
+      const read = await loadOcr(), c = document.createElement('canvas');
+      c.width = im.w; c.height = im.h;
+      c.getContext('2d').putImageData(new ImageData(im.rgba, im.w, im.h), 0, 0);
+      text = tidy(await read(c));
+    } catch (e) { /* 下で「読み取れませんでした」と表示する */ }
+    if (id === job) el.textContent = text || '読み取れませんでした(下の画像で確認できます)';
   }
 
   syncGrade(); update();
