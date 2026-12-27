@@ -14,8 +14,9 @@
   const LAYOUTS = {
     arcade: {
       box: [30, 1126, 990, 1342],
-      band: [30, 912, 990, 949],                 // 曲名の帯(見比べ用)
+      view: [14, 818, 1066, 1345],               // 難易度からノーツ数の表まで(見比べ用)
       title: [341, 915.5, 797, 945.5],
+      badge: { box: [30, 820, 200, 856], name: [48, 831, 113, 849], level: [116, 831, 166, 849.5], letter: [15, 9.5] },
       masks: [[172, 1146, 268, 1169], [280, 1146, 377, 1169], [389, 1146, 485, 1169],
         [172, 1175, 268, 1198], [172, 1205, 268, 1228], [172, 1234, 268, 1257],
         [280, 1234, 377, 1257], [389, 1234, 485, 1257], [253, 1264, 350, 1287], [30, 1289, 520, 1342],
@@ -24,8 +25,9 @@
     },
     pc: {
       box: [20, 1210, 1010, 1456],
-      band: [20, 997, 1010, 1032],
+      view: [16, 858, 1066, 1455],
       title: [389, 1000.5, 915, 1028.5],
+      badge: { box: [40, 862, 210, 908], name: [62, 874.5, 138, 897.5], level: [146, 874.5, 187, 897.5], letter: [17, 16] },
       masks: [[168, 1239, 262, 1262], [272, 1239, 367, 1262], [378, 1239, 472, 1262],
         [168, 1266, 262, 1289], [168, 1293, 262, 1316], [168, 1320, 262, 1343],
         [272, 1320, 367, 1343], [378, 1320, 472, 1343], [278, 1360, 380, 1385], [20, 1392, 485, 1456],
@@ -401,6 +403,158 @@
     return { values, consistent, corrected };
   }
 
+  /* ---------- 難易度 ---------- */
+  const DIFFICULTIES = ['NOV', 'ADV', 'EXH', 'MXM', 'INF', 'GRV', 'HVN', 'VVD', 'XCD', 'NBL', 'ULT'];
+  // レベルは1〜20。アーケード版は17.5と、18.0〜20.9の0.1刻みがある
+  const LEVELS = {
+    pc: Array.from({ length: 20 }, (_, i) => String(i + 1)),
+    arcade: [...Array.from({ length: 17 }, (_, i) => String(i + 1)), '17.0', '17.5',
+      ...[18, 19, 20].flatMap(n => Array.from({ length: 10 }, (_, i) => n + '.' + i))],
+  };
+  // ゲーム画面の書体に似せた文字の骨組み(幅の比率と、0〜1の座標で書いた折れ線)
+  const LETTERS = {
+    A: [1, [[0, 1], [.42, 0], [.58, 0], [1, 1]], [[.2, .68], [.8, .68]]],
+    B: [.95, [[0, 0], [.85, 0], [1, .15], [1, .38], [.88, .5], [1, .62], [1, .85], [.85, 1], [0, 1], [0, 0]], [[0, .5], [.88, .5]]],
+    C: [.95, [[1, 0], [.15, 0], [0, .2], [0, .8], [.15, 1], [1, 1]]],
+    D: [.9, [[0, 0], [.8, 0], [1, .2], [1, .8], [.8, 1], [0, 1], [0, 0]]],
+    E: [1, [[1, 0], [.15, 0], [0, .2], [0, .8], [.15, 1], [1, 1]], [[0, .5], [.95, .5]]],
+    F: [.95, [[1, 0], [.15, 0], [0, .2], [0, 1]], [[0, .55], [.9, .55]]],
+    G: [1, [[1, 0], [.15, 0], [0, .2], [0, .8], [.15, 1], [1, 1], [1, .5], [.55, .5]]],
+    H: [.95, [[0, 0], [0, 1]], [[1, 0], [1, 1]], [[0, .5], [1, .5]]],
+    I: [0, [[0, 0], [0, 1]]],
+    L: [.9, [[0, 0], [0, .8], [.15, 1], [1, 1]]],
+    M: [1.05, [[0, 1], [0, 0], [.5, .75], [1, 0], [1, 1]]],
+    N: [.95, [[0, 1], [0, 0], [1, 1], [1, 0]]],
+    O: [1, [[.15, 0], [.85, 0], [1, .2], [1, .8], [.85, 1], [.15, 1], [0, .8], [0, .2], [.15, 0]]],
+    R: [.95, [[0, 1], [0, 0], [.85, 0], [1, .15], [1, .5], [.85, .62], [0, .62]], [[.5, .62], [1, 1]]],
+    T: [1, [[0, 0], [1, 0]], [[.5, 0], [.5, 1]]],
+    U: [.95, [[0, 0], [0, .8], [.15, 1], [.85, 1], [1, .8], [1, 0]]],
+    V: [1.05, [[0, 0], [.42, 1], [.58, 1], [1, 0]]],
+    X: [1.05, [[0, 0], [1, 1]], [[1, 0], [0, 1]]],
+  };
+  const NW = 84, NH = 24;
+
+  function drawName(name, [lw, lh]) {
+    const pen = 2.3, gap = 0.8, segs = [];
+    let x = pen / 2;
+    for (const ch of name) {
+      const [ratio, ...lines] = LETTERS[ch], w = Math.max(0, lw * ratio - pen);
+      for (const l of lines) for (let i = 1; i < l.length; i++)
+        segs.push([l[i - 1], l[i]].flatMap(([a, b]) => [x + a * w, pen / 2 + b * (lh - pen)]));
+      x += w + pen + gap;
+    }
+    const W = x - pen / 2 - gap, o = image(NW, NH);
+    for (let j = 0; j < NH; j++) for (let i = 0; i < NW; i++) {
+      const px = (i + .5) / NW * W, py = (j + .5) / NH * lh;
+      let d = 9;
+      for (const [a, b, c, e] of segs) {
+        const u = c - a, v = e - b, t = Math.max(0, Math.min(1, ((px - a) * u + (py - b) * v) / (u * u + v * v || 1)));
+        d = Math.min(d, Math.hypot(px - a - t * u, py - b - t * v));
+      }
+      o.d[j * NW + i] = Math.max(0, Math.min(1, (pen / 2 - d) / 1.2 + .5));
+    }
+    return { d: o.d, aspect: W / lh };
+  }
+
+  function ncc(a, b) {
+    let ma = 0, mb = 0, p = 0, q = 0, r = 0;
+    for (let i = 0; i < a.length; i++) { ma += a[i]; mb += b[i]; }
+    ma /= a.length; mb /= a.length;
+    for (let i = 0; i < a.length; i++) { const u = a[i] - ma, v = b[i] - mb; p += u * v; q += u * u; r += v * v; }
+    return p / Math.sqrt(q * r + 1e-9);
+  }
+  function fit(im, [x0, y0, x1, y1], w, h) {
+    const o = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const v = sample(im, x0 + (x + .5) / w * (x1 - x0) - .5, y0 + (y + .5) / h * (y1 - y0) - .5);
+      o[y * w + x] = v === v ? v : 0;
+    }
+    return o;
+  }
+
+  // 明るい文字のかたまりを探し、囲む枠を左から順に返す
+  function blobs(im, minArea) {
+    const v = Float32Array.from(im.d, x => x || 0), s = Float32Array.from(v).sort();
+    const lo = s[Math.floor(s.length * .3)], hi = s[Math.floor(s.length * .99)];
+    if (hi - lo < 25) return [];
+    const thr = lo + (hi - lo) * .52, seen = new Uint8Array(v.length), out = [];
+    for (let i = 0; i < v.length; i++) {
+      if (seen[i] || v[i] < thr) continue;
+      const stack = [i], b = [im.w, im.h, 0, 0]; let n = 0; seen[i] = 1;
+      while (stack.length) {
+        const k = stack.pop(), x = k % im.w, y = (k - x) / im.w; n++;
+        b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x + 1); b[3] = Math.max(b[3], y + 1);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const X = x + dx, Y = y + dy, j = Y * im.w + X;
+          if (X >= 0 && Y >= 0 && X < im.w && Y < im.h && !seen[j] && v[j] >= thr) { seen[j] = 1; stack.push(j); }
+        }
+      }
+      if (n >= minArea) out.push(b);
+    }
+    return out.sort((a, b) => a[0] - b[0]);
+  }
+
+  // 表から離れていて位置がずれやすいので、札の枠を近くで探し直す
+  function findBadge(pyr, H, B, ref) {
+    const S = 2, M = 14, [x0, y0, x1, y1] = B.box, pts = [];
+    for (let y = 0; y < ref.h; y += 2) for (let x = 0; x < ref.w; x += 2) {
+      const X = x0 + (x + .5) / S, Y = y0 + (y + .5) / S;
+      if ([B.name, B.level].some(m => X > m[0] - 1 && X < m[2] + 1 && Y > m[1] && Y < m[3])) continue;
+      pts.push([y * (ref.w + 2 * M * S) + x, ref.d[y * ref.w + x]]);
+    }
+    const im = warp(pyr, H, [x0 - M, y0 - M, x1 + M, y1 + M], S, ref.w + 2 * M * S, ref.h + 2 * M * S);
+    const mean = pts.reduce((a, p) => a + p[1], 0) / pts.length;
+    let best = { score: -1 };
+    for (let dy = 0; dy <= 2 * M * S; dy++) for (let dx = 0; dx <= 2 * M * S; dx++) {
+      let a = 0, b = 0, c = 0, d = 0;
+      for (const [o, t] of pts) { const v = im.d[o + dy * im.w + dx] || 0, u = t - mean; a += u * v; b += u * u; c += v; d += v * v; }
+      const score = a / Math.sqrt(b * Math.max(d - c * c / pts.length, 1e-6));
+      if (score > best.score) best = { score, dx: dx / S - M, dy: dy / S - M };
+    }
+    return best;
+  }
+
+  function readDifficulty(pyr, H, key, L, ref, names, digits) {
+    const B = L.badge, at = findBadge(pyr, H, B, ref), S = 4;
+    if (at.score < 0.6) return { name: null, level: null };
+    const cut = b => warp(pyr, H, [b[0] + at.dx, b[1] + at.dy, b[2] + at.dx, b[3] + at.dy], S, Math.round((b[2] - b[0]) * S), Math.round((b[3] - b[1]) * S));
+    const res = { name: null, level: null, badgeScore: at.score };
+
+    const nameIm = cut(B.name), nb = blobs(nameIm, 40);
+    if (nb.length) {
+      const box = [Math.min(...nb.map(b => b[0])), Math.min(...nb.map(b => b[1])), Math.max(...nb.map(b => b[2])), Math.max(...nb.map(b => b[3]))];
+      const p = fit(nameIm, box, NW, NH), aspect = (box[2] - box[0]) / (box[3] - box[1]);
+      const rank = names.map(n => ({ n: n.name, v: ncc(p, n.d) - 0.3 * Math.abs(Math.log(aspect / n.aspect)) })).sort((a, b) => b.v - a.v);
+      res.nameRank = rank;
+      if (rank[0].v > 0.33 && rank[0].v - rank[1].v > 0.1) res.name = rank[0].n;
+    }
+
+    const im = cut(B.level), all = blobs(im, 12), tall = Math.max(0, ...all.map(b => b[3] - b[1]));
+    // 背の低いものは小数点なので外し、数字だけを左から並べる。小数点の有無は桁数と並びから決まる
+    const nums = all.filter(b => b[3] - b[1] > tall * .7), dot = all.some(b => b[3] - b[1] < tall * .45 && b[1] > im.h * .4);
+    if (tall > 8 * S && nums.length && nums.length <= 3) {
+      const looks = nums.map(b => {
+        const thin = (b[2] - b[0]) / (b[3] - b[1]) < .5, p = fit(im, b, 20, 24);
+        return digits.map((d, k) => (k === 1) !== thin ? -1 : k === 1 ? 1 : ncc(p, d));
+      });
+      const rank = LEVELS[key].map(l => ({ l, d: l.replace('.', '') }))
+        .filter(o => o.d.length === nums.length && (nums.length !== 2 || !dot || !o.l.includes('.')))
+        .map(o => ({ l: o.l, v: Math.min(...looks.map((m, i) => m[+o.d[i]])) , s: looks.reduce((a, m, i) => a + m[+o.d[i]], 0) }))
+        .sort((a, b) => b.s - a.s);
+      res.levelRank = rank.slice(0, 3);
+      if (rank.length && rank[0].v > 0.5 && (rank.length === 1 || rank[0].s - rank[1].s > 0.04)) res.level = rank[0].l;
+    }
+    return res;
+  }
+
+  // ノーツ数用の数字の型から、余白を除いた形だけを取り出す
+  function tightDigit(raw) {
+    const im = image(CELL_W, CELL_H, Float32Array.from(raw)), c = image(CELL_W - 6, CELL_H - 4);
+    for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) c.d[y * c.w + x] = im.d[(y + 2) * im.w + x + 3];
+    const b = blobs(c, 30).sort((p, q) => (q[2] - q[0]) * (q[3] - q[1]) - (p[2] - p[0]) * (p[3] - p[1]))[0];
+    return fit(c, b, 20, 24);
+  }
+
   /* ---------- 入口 ---------- */
   function b64(s) {
     if (typeof Buffer !== 'undefined') return Uint8Array.from(Buffer.from(s, 'base64'));
@@ -408,9 +562,12 @@
   }
   function createReader(model) {
     const layouts = Object.keys(LAYOUTS).filter(k => model.refs[k]).map(k => prepareLayout(k, { w: model.refs[k].w, h: model.refs[k].h, d: b64(model.refs[k].d) }));
-    const tpl = {};
+    const tpl = {}, tight = {}, badge = {}, names = {};
     for (const k in model.digits || {}) {
-      const raw = model.digits[k].map(b64);
+      const raw = model.digits[k].map(b64), b = model.badges[k];
+      tight[k] = raw.map(tightDigit);
+      badge[k] = { w: b.w, h: b.h, d: b64(b.d) };
+      names[k] = DIFFICULTIES.map(name => ({ name, ...drawName(name, LAYOUTS[k].badge.letter) }));
       tpl[k] = [...raw, ...raw.map(d => blurTemplate(d, 3.5))].map(prepareTemplate);
     }
 
@@ -438,7 +595,8 @@
       const on = isSCriticalOn(loc.pyr, loc.H, loc.P.L.cells, tpl[loc.key]);
       for (const c of loc.P.L.cells[on ? 'on' : 'off']) cellsRead[c.name] = readCell(loc.pyr, loc.H, c, tpl[loc.key]);
       const quality = Math.min(...Object.values(cellsRead).map(c => c.quality));
-      return { ok: true, sCriticalOn: on, layout: loc.key, score: loc.score, quality, H: loc.H, box: loc.P.L.box, band: loc.P.L.band, title: loc.P.L.title, ...reconcile(cellsRead) };
+      return { ok: true, sCriticalOn: on, layout: loc.key, score: loc.score, quality, H: loc.H, view: loc.P.L.view, title: loc.P.L.title,
+        difficulty: readDifficulty(loc.pyr, loc.H, loc.key, loc.P.L, badge[loc.key], names[loc.key], tight[loc.key]), ...reconcile(cellsRead) };
     }
     return { locate, read };
   }

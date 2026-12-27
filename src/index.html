@@ -58,9 +58,9 @@ td input[type=text] { margin:0; text-align:right; }
   <p id="status" role="status"></p>
   <div id="song" hidden>
     <p class="sub">※曲名は画像から読み込むため、誤りがある可能性があります。</p>
-    <dl><dt>曲名</dt><dd id="title"></dd><dt>スコア</dt><dd><span id="now"></span><span id="rank"></span></dd></dl>
+    <dl><dt>曲名</dt><dd id="title"></dd><dt>難易度</dt><dd id="level"></dd><dt>スコア</dt><dd><span id="now"></span><span id="rank"></span></dd></dl>
   </div>
-  <canvas id="preview" hidden aria-label="写真から切り出した曲名とノーツ数の表"></canvas>
+  <canvas id="preview" hidden aria-label="写真から切り出した難易度、曲名、スコア、ノーツ数の表"></canvas>
 
   <section>
     <h2>目標スコア</h2>
@@ -251,7 +251,7 @@ td input[type=text] { margin:0; text-align:right; }
   function done(r) {
     if (r.job !== job) return;
     const c = photo; photo = null;
-    if (r.ok) { showTable(c, r); readSong(c, r, job); }
+    if (r.ok) { showTable(c, r); showLevel(r.difficulty); readSong(c, r, job); }
     c.width = c.height = 0;   // 写真のデータはここで破棄する
     if (!r.ok) {
       status('リザルトの表が見つかりませんでした。CHIPからERRORまでの表全体が写るように撮るか、下の表に数字を入力してください。', true);
@@ -271,25 +271,24 @@ td input[type=text] { margin:0; text-align:right; }
     update();
   }
 
-  // 傾きを直した曲名の帯と表を縦に並べて見せ、読み取り結果と見比べられるようにする
+  // 難易度からノーツ数の表までを、傾きを直して見せる。読み取り結果と見比べられるようにする
   function showTable(src, r) {
-    const W = 960, H = r.H, s = src.getContext('2d').getImageData(0, 0, src.width, src.height), out = $('preview');
-    const parts = [r.band, r.box].map(b => ({ b, h: Math.round(W * (b[3] - b[1]) / (b[2] - b[0])) }));
-    out.width = W; out.height = parts[0].h + parts[1].h;
-    const g = out.getContext('2d');
-    let top = 0;
-    for (const { b: [x0, y0, x1, y1], h } of parts) {
-      const o = g.createImageData(W, h);
-      for (let y = 0; y < h; y++) for (let x = 0; x < W; x++) {
-        const X = x0 + x / W * (x1 - x0), Y = y0 + y / h * (y1 - y0), k = H[6] * X + H[7] * Y + H[8];
-        const px = Math.round((H[0] * X + H[1] * Y + H[2]) / k), py = Math.round((H[3] * X + H[4] * Y + H[5]) / k), j = (y * W + x) * 4;
-        const inside = px >= 0 && py >= 0 && px < s.width && py < s.height, i = (py * s.width + px) * 4;
-        for (let c = 0; c < 3; c++) o.data[j + c] = inside ? s.data[i + c] : 0;
-        o.data[j + 3] = 255;
-      }
-      g.putImageData(o, 0, top); top += h;
+    const [x0, y0, x1, y1] = r.view, H = r.H, W = 1400, h = Math.round(W * (y1 - y0) / (x1 - x0));
+    const s = src.getContext('2d').getImageData(0, 0, src.width, src.height), out = $('preview');
+    out.width = W; out.height = h;
+    const g = out.getContext('2d'), o = g.createImageData(W, h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < W; x++) {
+      const X = x0 + x / W * (x1 - x0), Y = y0 + y / h * (y1 - y0), k = H[6] * X + H[7] * Y + H[8];
+      const px = Math.round((H[0] * X + H[1] * Y + H[2]) / k), py = Math.round((H[3] * X + H[4] * Y + H[5]) / k), j = (y * W + x) * 4;
+      const inside = px >= 0 && py >= 0 && px < s.width && py < s.height, i = (py * s.width + px) * 4;
+      for (let c = 0; c < 3; c++) o.data[j + c] = inside ? s.data[i + c] : 0;
+      o.data[j + 3] = 255;
     }
-    out.hidden = false;
+    g.putImageData(o, 0, 0); out.hidden = false;
+  }
+
+  function showLevel(d) {
+    $('level').textContent = d.name || d.level ? (d.name || '種類不明') + ' ' + (d.level || '(レベル不明)') : '読み取れませんでした(下の画像で確認できます)';
   }
 
   /* ---------- 曲名 ---------- */
