@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#14161c">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#ffffff">
 <title>SDVX ニア許容計算機</title>
 <style>
-:root { --bg:#14161c; --panel:#1e2129; --line:#3a3f4c; --text:#f1f2f5; --sub:#aeb4c2; --accent:#f3d25b; --warn:#ffb199; }
+:root { --bg:#fff; --panel:#fff; --line:#c5cad3; --text:#1b1e25; --sub:#5a6170; --accent:#0b5cad; --warn:#b3261e; }
 * { box-sizing:border-box; }
 [hidden] { display:none !important; }
 body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif; }
@@ -17,13 +17,16 @@ h2 { font-size:1rem; margin:0 0 8px; }
 p { margin:0; }
 section { margin-top:28px; }
 .sub { color:var(--sub); font-size:.875rem; }
-.pick { display:block; text-align:center; background:var(--accent); color:#1b1804; font-weight:700; padding:14px; border-radius:8px; cursor:pointer; }
-.pick:has(input:focus-visible), :focus-visible { outline:3px solid #fff; outline-offset:2px; }
+.pick { display:block; text-align:center; background:var(--accent); color:#fff; font-weight:700; padding:14px; border-radius:8px; cursor:pointer; }
+.pick:has(input:focus-visible), :focus-visible { outline:3px solid #7db4ea; outline-offset:2px; }
 .pick input { position:absolute; width:1px; height:1px; opacity:0; }
 .pick + .sub { margin-top:8px; }
 #status { margin-top:16px; }
 #status.warn { color:var(--warn); }
 canvas { display:block; width:100%; margin-top:12px; border-radius:4px; }
+#song { margin-top:16px; }
+#song dt { font-size:.875rem; } #song dd { text-align:left; overflow-wrap:anywhere; }
+#song dl { grid-template-columns:auto 1fr; align-items:baseline; }
 .row { display:flex; gap:12px; }
 .row > * { flex:1; min-width:0; }
 label { display:block; font-size:.875rem; color:var(--sub); }
@@ -49,7 +52,10 @@ td input[type=text] { margin:0; text-align:right; }
   <label class="pick">リザルト写真を選ぶ<input id="file" type="file" accept="image/*"></label>
   <p class="sub">写真はこの端末の中だけで読み取り、どこにも送信も保存もしません。</p>
   <p id="status" role="status"></p>
-  <canvas id="preview" hidden aria-label="写真から切り出したノーツ数の表"></canvas>
+  <div id="song" hidden>
+    <dl><dt>曲名</dt><dd id="title"></dd><dt>アーティスト</dt><dd id="artist"></dd></dl>
+  </div>
+  <canvas id="preview" hidden aria-label="写真から切り出した曲名とノーツ数の表"></canvas>
 
   <section>
     <h2>目標スコア</h2>
@@ -154,8 +160,6 @@ td input[type=text] { margin:0; text-align:right; }
     const r = C.plan(c.total, c.near, c.error, t);
     const head = document.createElement('p'), b = document.createElement('b');
     head.className = 'allow'; b.textContent = r.allow; head.append('ニア許容', b, '個'); box.append(head);
-    const sub = document.createElement('p'); sub.className = 'sub';
-    sub.textContent = '1エラーはニア2個ぶん。今回はニア換算で' + r.used + '個です。'; box.append(sub);
     const ul = document.createElement('ul'); box.append(ul);
     if (r.reached) {
       const spare = r.allow - r.used;
@@ -202,7 +206,7 @@ td input[type=text] { margin:0; text-align:right; }
     const f = $('file').files[0];
     if (!f) return;
     const id = ++job, url = URL.createObjectURL(f), img = new Image();
-    $('preview').hidden = true;
+    $('preview').hidden = $('song').hidden = true;
     for (const k in inputs) inputs[k].value = '';   // 前の写真の数字を残さない
     update();
     status('読み取り中です…');
@@ -218,6 +222,7 @@ td input[type=text] { margin:0; text-align:right; }
       if (canWork && !worker) try { startWorker(); } catch (e) { canWork = false; }
       if (!canWork) { readHere(); return; }
       const px = g.getImageData(0, 0, c.width, c.height).data;
+      loadOcr().catch(() => {});
       worker.postMessage({ job: id, px: px.buffer, w: c.width, h: c.height }, [px.buffer]);
     } catch (e) {
       if (id === job) status('この画像は開けませんでした。JPEGかPNGの写真を選んでください。', true);
@@ -229,7 +234,7 @@ td input[type=text] { margin:0; text-align:right; }
   function done(r) {
     if (r.job !== job) return;
     const c = photo; photo = null;
-    if (r.ok) showTable(c, r);
+    if (r.ok) { showTable(c, r); readSong(c, r, job); }
     c.width = c.height = 0;   // 写真のデータはここで破棄する
     if (!r.ok) {
       status('リザルトの表が見つかりませんでした。CHIPからERRORまでの表全体が写るように撮るか、下の表に数字を入力してください。', true);
@@ -237,8 +242,8 @@ td input[type=text] { margin:0; text-align:right; }
     }
     for (const k in inputs) inputs[k].value = r.values[k];
     if (!r.consistent) status('読み取れない数字がありました。下の画像と見比べて、間違っている数字を直してください。', true);
-    else if (r.corrected || r.quality < 0.8) status('読み取りました。写真が不鮮明なので、下の画像と数字が合っているか確認してください。', true);
-    else status(r.layoutLabel + 'のリザルトを読み取りました。');
+    else if (r.corrected || r.quality < 0.8) status('リザルトを読み込みました。写真が不鮮明なので、下の画像と数字が合っているか確認してください。', true);
+    else status('リザルトを読み込みました。');
     // 目標の初期値は、いまのスコアの一つ上のグレード。S以上ならSのままにして余裕を見せる
     const n = counts();
     if (n) {
@@ -248,20 +253,61 @@ td input[type=text] { margin:0; text-align:right; }
     update();
   }
 
-  // 傾きを直した表を見せて、数字を見比べられるようにする
+  // 傾きを直した曲名の帯と表を縦に並べて見せ、読み取り結果と見比べられるようにする
   function showTable(src, r) {
-    const [x0, y0, x1, y1] = r.box, H = r.H, W = 960, h = Math.round(W * (y1 - y0) / (x1 - x0));
-    const s = src.getContext('2d').getImageData(0, 0, src.width, src.height), out = $('preview');
-    out.width = W; out.height = h;
-    const g = out.getContext('2d'), o = g.createImageData(W, h);
-    for (let y = 0; y < h; y++) for (let x = 0; x < W; x++) {
-      const X = x0 + x / W * (x1 - x0), Y = y0 + y / h * (y1 - y0), k = H[6] * X + H[7] * Y + H[8];
-      const px = Math.round((H[0] * X + H[1] * Y + H[2]) / k), py = Math.round((H[3] * X + H[4] * Y + H[5]) / k), j = (y * W + x) * 4;
-      const inside = px >= 0 && py >= 0 && px < s.width && py < s.height, i = (py * s.width + px) * 4;
-      for (let c = 0; c < 3; c++) o.data[j + c] = inside ? s.data[i + c] : 0;
-      o.data[j + 3] = 255;
+    const W = 960, H = r.H, s = src.getContext('2d').getImageData(0, 0, src.width, src.height), out = $('preview');
+    const parts = [r.band, r.box].map(b => ({ b, h: Math.round(W * (b[3] - b[1]) / (b[2] - b[0])) }));
+    out.width = W; out.height = parts[0].h + parts[1].h;
+    const g = out.getContext('2d');
+    let top = 0;
+    for (const { b: [x0, y0, x1, y1], h } of parts) {
+      const o = g.createImageData(W, h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < W; x++) {
+        const X = x0 + x / W * (x1 - x0), Y = y0 + y / h * (y1 - y0), k = H[6] * X + H[7] * Y + H[8];
+        const px = Math.round((H[0] * X + H[1] * Y + H[2]) / k), py = Math.round((H[3] * X + H[4] * Y + H[5]) / k), j = (y * W + x) * 4;
+        const inside = px >= 0 && py >= 0 && px < s.width && py < s.height, i = (py * s.width + px) * 4;
+        for (let c = 0; c < 3; c++) o.data[j + c] = inside ? s.data[i + c] : 0;
+        o.data[j + 3] = 255;
+      }
+      g.putImageData(o, 0, top); top += h;
     }
-    g.putImageData(o, 0, 0); out.hidden = false;
+    out.hidden = false;
+  }
+
+  /* ---------- 曲名とアーティスト ---------- */
+  // 文字認識の部品(ocr.js)は大きいので、最初の写真を選んだときにだけ読み込む
+  let ocr = null;
+  function loadOcr() {
+    return ocr = ocr || new Promise((ok, ng) => {
+      const el = document.createElement('script');
+      el.src = 'ocr.js'; el.onload = () => ok(SdvxOcr.create()); el.onerror = () => ng(new Error('ocr.js'));
+      document.head.append(el);
+    }).catch(e => { ocr = null; throw e; });
+  }
+  // 日本語の文字の間に入る余計な空白を取り除く
+  const JA = '[\\u3000-\\u30ff\\u3400-\\u9fff\\uff00-\\uffef]';
+  const tidy = t => t.replace(/\s+/g, ' ').trim().replace(new RegExp('(' + JA + ') (?=' + JA + '|\\*)', 'g'), '$1');
+
+  async function readSong(src, r, id) {
+    const g = src.getContext('2d').getImageData(0, 0, src.width, src.height);
+    const gray = SdvxReader.grayFromRgba(g.data, g.width, g.height);
+    const lines = ['title', 'artist'].map(k => [$(k), SdvxReader.textImage(gray, r.H, r[k])]);
+    for (const [el, im] of lines) el.textContent = im ? '読み取り中です…' : '写真に写っていません';
+    $('song').hidden = false;
+    if (!lines.some(l => l[1])) return;
+    let reader = null;
+    try { reader = await loadOcr(); } catch (e) { /* 下で「読み取れませんでした」と表示する */ }
+    for (const [el, im] of lines) {
+      if (!im) continue;
+      let text = '';
+      if (reader) try {
+        const c = document.createElement('canvas'); c.width = im.w; c.height = im.h;
+        c.getContext('2d').putImageData(new ImageData(im.rgba, im.w, im.h), 0, 0);
+        text = tidy(await reader(c));
+      } catch (e) { text = ''; }
+      if (id !== job) return;
+      el.textContent = text || '読み取れませんでした(下の画像で確認できます)';
+    }
   }
 
   syncGrade(); update();

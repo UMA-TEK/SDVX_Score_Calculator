@@ -13,8 +13,9 @@
   // cells: [名前, 一の位の右端x, 数字の上端y, 最大桁数]
   const LAYOUTS = {
     arcade: {
-      label: 'アーケード版',
       box: [30, 1126, 990, 1342],
+      band: [30, 912, 990, 985],                 // 曲名とアーティストの帯(見比べ用)
+      title: [341, 915.5, 797, 945.5], artist: [398, 952, 797, 981.5],
       masks: [[172, 1146, 268, 1169], [280, 1146, 377, 1169], [389, 1146, 485, 1169],
         [172, 1175, 268, 1198], [172, 1205, 268, 1228], [172, 1234, 268, 1257],
         [280, 1234, 377, 1257], [389, 1234, 485, 1257], [253, 1264, 350, 1287], [30, 1289, 520, 1342],
@@ -22,8 +23,9 @@
       cells: cells([255, 362.5, 471], [1150, 1179, 1209, 1238], 761, [1139, 1168, 1197, 1226, 1256, 1285, 1314]),
     },
     pc: {
-      label: 'PC版',
       box: [20, 1210, 1010, 1456],
+      band: [20, 997, 1010, 1066],
+      title: [389, 1000.5, 915, 1028.5], artist: [389, 1036, 890, 1063.5],
       masks: [[168, 1239, 262, 1262], [272, 1239, 367, 1262], [378, 1239, 472, 1262],
         [168, 1266, 262, 1289], [168, 1293, 262, 1316], [168, 1320, 262, 1343],
         [272, 1320, 367, 1343], [378, 1320, 472, 1343], [278, 1360, 380, 1385], [20, 1392, 485, 1456],
@@ -401,9 +403,26 @@
       const cellsRead = {};
       for (const c of loc.P.L.cells) cellsRead[c.name] = readCell(loc.pyr, loc.H, c, tpl[loc.key]);
       const quality = Math.min(...Object.values(cellsRead).map(c => c.quality));
-      return { ok: true, layout: loc.key, layoutLabel: loc.P.L.label, score: loc.score, quality, H: loc.H, box: loc.P.L.box, ...reconcile(cellsRead) };
+      return { ok: true, layout: loc.key, score: loc.score, quality, H: loc.H, box: loc.P.L.box, band: loc.P.L.band, title: loc.P.L.title, artist: loc.P.L.artist, ...reconcile(cellsRead) };
     }
     return { locate, read };
+  }
+
+  // 曲名などの1行を、文字認識しやすい「白地に黒文字」の画像にして返す。写真に写っていなければ null
+  function textImage(photo, H, box) {
+    const S = 2, w = Math.round((box[2] - box[0]) * S), h = Math.round((box[3] - box[1]) * S), mx = 16, my = 12;
+    const im = warp([photo, half(photo)], H, box, S, w, h);
+    const seen = Array.from(im.d).filter(v => v === v).sort((a, b) => a - b);
+    if (seen.length < w * h * 0.95) return null;
+    const lo = seen[seen.length >> 1], hi = seen[seen.length - 1], span = hi - lo;
+    if (span < 25) return null;
+    const W = w + mx * 2, o = { w: W, h: h + my * 2, rgba: new Uint8ClampedArray(W * (h + my * 2) * 4).fill(255) };
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const v = 255 - Math.max(0, Math.min(1, ((im.d[y * w + x] || 0) - lo - span * 0.1) / span * 1.2)) * 255;
+      const i = ((y + my) * W + x + mx) * 4;
+      o.rgba[i] = o.rgba[i + 1] = o.rgba[i + 2] = v;
+    }
+    return o;
   }
 
   function grayFromRgba(rgba, w, h) {
@@ -412,5 +431,5 @@
     return image(w, h, d);
   }
 
-  return { createReader, grayFromRgba, _: { LAYOUTS, digitPatch, warp, half, resize, image, PITCH, CELL_W, CELL_H, REF_SCALE } };
+  return { createReader, grayFromRgba, textImage, _: { LAYOUTS, digitPatch, warp, half, resize, image, PITCH, CELL_W, CELL_H, REF_SCALE } };
 });
