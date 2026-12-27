@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#14161c">
+<title>SDVX ニア許容計算機</title>
+<style>
+:root { --bg:#14161c; --panel:#1e2129; --line:#3a3f4c; --text:#f1f2f5; --sub:#aeb4c2; --accent:#f3d25b; --warn:#ffb199; }
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif; }
+main { max-width:480px; margin:0 auto; padding:20px 16px 48px; }
+h1 { font-size:1.25rem; margin:0 0 16px; }
+h2 { font-size:1rem; margin:0 0 8px; }
+p { margin:0; }
+section { margin-top:28px; }
+.sub { color:var(--sub); font-size:.875rem; }
+.pick { display:block; text-align:center; background:var(--accent); color:#1b1804; font-weight:700; padding:14px; border-radius:8px; cursor:pointer; }
+.pick:has(input:focus-visible), :focus-visible { outline:3px solid #fff; outline-offset:2px; }
+.pick input { position:absolute; width:1px; height:1px; opacity:0; }
+.pick + .sub { margin-top:8px; }
+#status { margin-top:16px; }
+#status.warn { color:var(--warn); }
+canvas { display:block; width:100%; margin-top:12px; border-radius:4px; }
+.row { display:flex; gap:12px; }
+.row > * { flex:1; min-width:0; }
+label { display:block; font-size:.875rem; color:var(--sub); }
+input[type=text], select { width:100%; margin-top:4px; min-height:48px; padding:8px 10px; font:inherit; font-size:1.0625rem; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:6px; font-variant-numeric:tabular-nums; }
+input[aria-invalid=true] { border-color:var(--warn); }
+.allow { font-size:1.125rem; margin-top:20px; }
+.allow b { font-size:3.25rem; line-height:1.1; color:var(--accent); font-variant-numeric:tabular-nums; margin:0 4px; }
+ul { list-style:none; margin:12px 0 0; padding:0; }
+li { padding:12px 0; border-top:1px solid var(--line); }
+li b { font-size:1.25rem; font-variant-numeric:tabular-nums; }
+dl { display:grid; grid-template-columns:1fr auto; gap:6px 16px; margin:0; }
+dt { color:var(--sub); } dd { margin:0; text-align:right; font-variant-numeric:tabular-nums; }
+table { width:100%; border-collapse:collapse; table-layout:fixed; margin-top:8px; }
+th { font-size:.8125rem; font-weight:400; color:var(--sub); text-align:left; }
+td { padding:4px 0 4px 6px; }
+td input[type=text] { margin:0; text-align:right; }
+</style>
+</head>
+<body>
+<main>
+  <h1>SDVX ニア許容計算機</h1>
+
+  <label class="pick">リザルト写真を選ぶ<input id="file" type="file" accept="image/*"></label>
+  <p class="sub">写真はこの端末の中だけで読み取り、どこにも送信も保存もしません。</p>
+  <p id="status" role="status"></p>
+  <canvas id="preview" hidden aria-label="写真から切り出したノーツ数の表"></canvas>
+
+  <section>
+    <h2>目標スコア</h2>
+    <div class="row">
+      <label>グレード<select id="grade"></select></label>
+      <label>スコア<input id="target" type="text" inputmode="numeric" autocomplete="off" value="9900000"></label>
+    </div>
+    <div id="result" aria-live="polite"></div>
+  </section>
+
+  <section>
+    <h2>ノーツ数</h2>
+    <p class="sub" id="hint">写真を選ぶと自動で入ります。手で入力や修正もできます。</p>
+    <table>
+      <thead><tr><td></td><th scope="col">CHIP</th><th scope="col">LONG</th><th scope="col">TSUMAMI</th></tr></thead>
+      <tbody id="counts"></tbody>
+    </table>
+  </section>
+
+  <section id="summary" hidden>
+    <h2>内訳</h2>
+    <dl>
+      <dt>総ノーツ数</dt><dd id="total"></dd>
+      <dt>1ニアで失う点数</dt><dd id="per"></dd>
+      <dt>ニア / エラー</dt><dd id="ne"></dd>
+      <dt>ノーツ数から求めたスコア</dt><dd id="score"></dd>
+    </dl>
+    <p class="sub" style="margin-top:8px">このスコアがリザルトと同じなら、数字は正しく読めています。違うときは上の表を直してください。</p>
+  </section>
+</main>
+
+<script id="reader-src">/*READER*/</script>
+<script>/*CALC*/</script>
+<script id="model" type="application/json">/*MODEL*/</script>
+<script>
+(function () {
+  'use strict';
+  const C = SdvxCalc, $ = id => document.getElementById(id);
+  const fmt = n => n.toLocaleString('ja-JP');
+  const ROWS = [
+    ['S-CRITICAL', ['chipS', 'longS', 'tsumamiS']], ['CRITICAL', ['chipCritical']],
+    ['NEAR', ['chipNear']], ['ERROR', ['chipError', 'longError', 'tsumamiError']],
+  ];
+  const COLS = ['CHIP', 'LONG', 'TSUMAMI'], inputs = {};
+
+  for (const [name, keys] of ROWS) {
+    const tr = $('counts').insertRow(), th = document.createElement('th');
+    th.scope = 'row'; th.textContent = name; tr.append(th);
+    COLS.forEach((col, i) => {
+      const td = tr.insertCell();
+      if (!keys[i]) return;
+      const el = document.createElement('input');
+      Object.assign(el, { type: 'text', inputMode: 'numeric', autocomplete: 'off', maxLength: 4 });
+      el.setAttribute('aria-label', col + ' ' + name);
+      el.addEventListener('input', update);
+      inputs[keys[i]] = el; td.append(el);
+    });
+  }
+  for (const [g, s] of C.GRADES) $('grade').add(new Option(g, s));
+  $('grade').add(new Option('自分で入力', ''));
+
+  // 全角数字や桁区切りも受け付ける
+  const number = s => { const t = s.normalize('NFKC').replace(/[,\s]/g, ''); return /^\d+$/.test(t) ? Number(t) : null; };
+  $('grade').addEventListener('change', () => { if ($('grade').value) $('target').value = $('grade').value; else $('target').focus(); update(); });
+  $('target').addEventListener('input', () => { syncGrade(); update(); });
+  function syncGrade() {
+    const n = number($('target').value), hit = C.GRADES.find(g => g[1] === n);
+    $('grade').value = hit ? String(hit[1]) : '';
+  }
+
+  function counts() {
+    const v = {}; let filled = false;
+    for (const k in inputs) {
+      const raw = inputs[k].value.trim(), n = raw === '' ? 0 : number(raw);
+      inputs[k].setAttribute('aria-invalid', String(n === null));
+      if (n === null) return null;
+      if (raw !== '') filled = true;
+      v[k] = n;
+    }
+    const total = Object.values(v).reduce((a, b) => a + b, 0);
+    return filled && total ? { total, near: v.chipNear, error: v.chipError + v.longError + v.tsumamiError } : null;
+  }
+
+  function item(list, before, strong, after) {
+    const li = document.createElement('li'), b = document.createElement('b');
+    b.textContent = strong; li.append(before, b, after); list.append(li);
+  }
+
+  function update() {
+    const c = counts(), t = number($('target').value), ok = t !== null && t <= C.MAX, box = $('result');
+    $('target').setAttribute('aria-invalid', String(!ok));
+    box.replaceChildren();
+    $('summary').hidden = !c;
+    if (c) {
+      $('total').textContent = fmt(c.total);
+      $('per').textContent = C.perNear(c.total).toLocaleString('ja-JP', { minimumFractionDigits: 3 }) + '点';
+      $('ne').textContent = c.near + ' / ' + c.error;
+      $('score').textContent = fmt(C.score(c.total, c.near, c.error));
+    }
+    if (!ok) { const p = document.createElement('p'); p.className = 'allow'; p.textContent = '目標スコアは0〜10,000,000で入力してください。'; box.append(p); return; }
+    if (!c) return;
+    const r = C.plan(c.total, c.near, c.error, t);
+    const head = document.createElement('p'), b = document.createElement('b');
+    head.className = 'allow'; b.textContent = r.allow; head.append('ニア許容', b, '個'); box.append(head);
+    const sub = document.createElement('p'); sub.className = 'sub';
+    sub.textContent = '1エラーはニア2個ぶん。今回はニア換算で' + r.used + '個です。'; box.append(sub);
+    const ul = document.createElement('ul'); box.append(ul);
+    if (r.reached) {
+      const spare = r.allow - r.used;
+      if (spare) item(ul, '目標達成。あと', 'ニア' + spare + '個', 'の余裕があります。');
+      else item(ul, '', '目標達成', '。ちょうど許容いっぱいです。');
+    } else {
+      if (r.reduceNear !== null) item(ul, 'エラー' + c.error + '個のままなら、', 'ニアを' + r.reduceNear + '個', '減らす(' + c.near + '→' + r.nearLeft + ')');
+      else item(ul, 'エラー' + c.error + '個のままでは、', 'ニア0個でも届きません', '');
+      if (r.reduceError !== null) item(ul, 'ニア' + c.near + '個のままなら、', 'エラーを' + r.reduceError + '個', '減らす(' + c.error + '→' + r.errorLeft + ')');
+      else item(ul, 'ニア' + c.near + '個のままでは、', 'エラー0個でも届きません', '');
+    }
+  }
+
+  /* ---------- 写真の読み取り(画面が固まらないよう別スレッドで行う) ---------- */
+  let worker = null, job = 0;
+  function startWorker() {
+    const main = 'let r;onmessage=e=>{const m=e.data;if(m.model){r=SdvxReader.createReader(m.model);return}' +
+      'try{postMessage({job:m.job,...r.read(SdvxReader.grayFromRgba(new Uint8ClampedArray(m.px),m.w,m.h))})}' +
+      'catch(x){postMessage({job:m.job,ok:false,error:String(x)})}}';
+    const url = URL.createObjectURL(new Blob([$('reader-src').textContent, '\n', main], { type: 'text/javascript' }));
+    worker = new Worker(url); URL.revokeObjectURL(url);
+    worker.postMessage({ model: JSON.parse($('model').textContent) });
+    worker.onmessage = e => done(e.data);
+    worker.onerror = () => { worker = null; canWork = false; if (photo) readHere(); };
+  }
+  // 別スレッドが使えない開き方(ファイルを直接開いた場合など)では、この画面でそのまま読み取る
+  let canWork = true, local = null;
+  function readHere() {
+    const id = job, c = photo;
+    setTimeout(() => {
+      if (id !== job) return;
+      let r;
+      try {
+        local = local || SdvxReader.createReader(JSON.parse($('model').textContent));
+        r = local.read(SdvxReader.grayFromRgba(c.getContext('2d').getImageData(0, 0, c.width, c.height).data, c.width, c.height));
+      } catch (e) { r = { ok: false }; }
+      done({ job: id, ...r });
+    }, 50);
+  }
+  function status(text, warn) { $('status').textContent = text; $('status').className = warn ? 'warn' : ''; }
+
+  let photo = null;
+  $('file').addEventListener('change', async () => {
+    const f = $('file').files[0];
+    if (!f) return;
+    const id = ++job, url = URL.createObjectURL(f), img = new Image();
+    $('preview').hidden = true;
+    for (const k in inputs) inputs[k].value = '';   // 前の写真の数字を残さない
+    update();
+    status('読み取り中です…');
+    try {
+      img.src = url; await img.decode();
+      if (id !== job) return;
+      const s = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, c.width, c.height);
+      photo = c;
+      if (canWork && !worker) try { startWorker(); } catch (e) { canWork = false; }
+      if (!canWork) { readHere(); return; }
+      const px = g.getImageData(0, 0, c.width, c.height).data;
+      worker.postMessage({ job: id, px: px.buffer, w: c.width, h: c.height }, [px.buffer]);
+    } catch (e) {
+      if (id === job) status('この画像は開けませんでした。JPEGかPNGの写真を選んでください。', true);
+    } finally {
+      URL.revokeObjectURL(url); $('file').value = '';
+    }
+  });
+
+  function done(r) {
+    if (r.job !== job) return;
+    const c = photo; photo = null;
+    if (r.ok) showTable(c, r);
+    c.width = c.height = 0;   // 写真のデータはここで破棄する
+    if (!r.ok) {
+      status('リザルトの表が見つかりませんでした。CHIPからERRORまでの表全体が写るように撮るか、下の表に数字を入力してください。', true);
+      return;
+    }
+    for (const k in inputs) inputs[k].value = r.values[k];
+    if (!r.consistent) status('読み取れない数字がありました。下の画像と見比べて、間違っている数字を直してください。', true);
+    else if (r.corrected || r.quality < 0.8) status('読み取りました。写真が不鮮明なので、下の画像と数字が合っているか確認してください。', true);
+    else status(r.layoutLabel + 'のリザルトを読み取りました。');
+    // 目標の初期値は、いまのスコアの一つ上のグレード。S以上ならSのままにして余裕を見せる
+    const n = counts();
+    if (n) {
+      const now = C.score(n.total, n.near, n.error), up = C.GRADES.filter(g => g[1] > now).pop();
+      $('target').value = (up || C.GRADES[0])[1]; syncGrade();
+    }
+    update();
+  }
+
+  // 傾きを直した表を見せて、数字を見比べられるようにする
+  function showTable(src, r) {
+    const [x0, y0, x1, y1] = r.box, H = r.H, W = 960, h = Math.round(W * (y1 - y0) / (x1 - x0));
+    const s = src.getContext('2d').getImageData(0, 0, src.width, src.height), out = $('preview');
+    out.width = W; out.height = h;
+    const g = out.getContext('2d'), o = g.createImageData(W, h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < W; x++) {
+      const X = x0 + x / W * (x1 - x0), Y = y0 + y / h * (y1 - y0), k = H[6] * X + H[7] * Y + H[8];
+      const px = Math.round((H[0] * X + H[1] * Y + H[2]) / k), py = Math.round((H[3] * X + H[4] * Y + H[5]) / k), j = (y * W + x) * 4;
+      const inside = px >= 0 && py >= 0 && px < s.width && py < s.height, i = (py * s.width + px) * 4;
+      for (let c = 0; c < 3; c++) o.data[j + c] = inside ? s.data[i + c] : 0;
+      o.data[j + 3] = 255;
+    }
+    g.putImageData(o, 0, 0); out.hidden = false;
+  }
+
+  syncGrade(); update();
+})();
+</script>
+</body>
+</html>
