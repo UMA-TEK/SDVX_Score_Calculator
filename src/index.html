@@ -104,10 +104,11 @@ td input[type=text] { margin:0; text-align:right; }
     ['S-CRITICAL', ['chipS', 'longS', 'tsumamiS']], ['CRITICAL', ['chipCritical']],
     ['NEAR', ['chipNear']], ['ERROR', ['chipError', 'longError', 'tsumamiError']],
   ];
-  const COLS = ['CHIP', 'LONG', 'TSUMAMI'], inputs = {};
+  const COLS = ['CHIP', 'LONG', 'TSUMAMI'], inputs = {}, rows = [];
 
   for (const [name, keys] of ROWS) {
     const tr = $('counts').insertRow(), th = document.createElement('th');
+    rows.push({ tr, th });
     th.scope = 'row'; th.textContent = name; tr.append(th);
     COLS.forEach((col, i) => {
       const td = tr.insertCell();
@@ -121,6 +122,13 @@ td input[type=text] { margin:0; text-align:right; }
   }
   for (const [g, s] of C.GRADES) $('grade').add(new Option(g, s));
   $('grade').add(new Option('自分で入力', ''));
+
+  // S-CRITICAL表示がオフのリザルトでは、1行目をCRITICALとし、内訳のCRITICAL行は使わない
+  function showSCritical(on) {
+    const name = on ? 'S-CRITICAL' : 'CRITICAL';
+    rows[0].th.textContent = name; rows[1].tr.hidden = !on;
+    ROWS[0][1].forEach((k, i) => inputs[k].setAttribute('aria-label', COLS[i] + ' ' + name));
+  }
 
   // 全角数字や桁区切りも受け付ける
   const number = s => { const t = s.normalize('NFKC').replace(/[,\s]/g, ''); return /^\d+$/.test(t) ? Number(t) : null; };
@@ -216,6 +224,7 @@ td input[type=text] { margin:0; text-align:right; }
     const id = ++job, url = URL.createObjectURL(f), img = new Image();
     $('preview').hidden = $('song').hidden = true;
     for (const k in inputs) inputs[k].value = '';   // 前の写真の数字を残さない
+    showSCritical(true);
     update();
     status('読み取り中です…');
     try {
@@ -248,7 +257,8 @@ td input[type=text] { margin:0; text-align:right; }
       status('リザルトの表が見つかりませんでした。CHIPからERRORまでの表全体が写るように撮るか、下の表に数字を入力してください。', true);
       return;
     }
-    for (const k in inputs) inputs[k].value = r.values[k];
+    showSCritical(r.sCriticalOn);
+    for (const k in inputs) inputs[k].value = k in r.values ? r.values[k] : '';
     if (!r.consistent) status('読み取れない数字がありました。下の画像と見比べて、間違っている数字を直してください。', true);
     else if (r.corrected || r.quality < 0.8) status('リザルトを読み込みました。写真が不鮮明なので、下の画像と数字が合っているか確認してください。', true);
     else status('リザルトを読み込みました。');

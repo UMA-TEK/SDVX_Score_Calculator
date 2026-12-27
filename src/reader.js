@@ -10,7 +10,7 @@
   const CELL_W = (DIGIT_W + PAD * 2) * SCALE, CELL_H = (DIGIT_H + PAD * 2) * SCALE;
   const REF_SCALE = 0.5;
 
-  // cells: [名前, 一の位の右端x, 数字の上端y, 最大桁数]
+  // cells: 左の表の列(一の位の右端x)、行(数字の上端y)、右の表の列、行
   const LAYOUTS = {
     arcade: {
       box: [30, 1126, 990, 1342],
@@ -35,16 +35,28 @@
     },
   };
 
+  // S-CRITICAL表示のオン・オフで、同じ枠に入る項目が変わる。
+  //   オン : 左 S-CRITICAL / CRITICAL / NEAR / ERROR   右 ERROR NEAR CRITICAL S-CRITICAL CRITICAL NEAR ERROR
+  //   オフ : 左 CRITICAL / NEAR / ERROR / (空)         右 (空) ERROR NEAR CRITICAL NEAR ERROR (空)
+  // オフのときのCRITICALは、オンのときのS-CRITICALと同じ枠なので chipS / longS / tsumamiS に入れる
   function cells(cols, rows, rx, rys) {
-    const [chip, long, tsu] = cols, [sc, cr, ne, er] = rows;
-    return [
-      ['chipS', chip, sc], ['longS', long, sc], ['tsumamiS', tsu, sc],
-      ['chipCritical', chip, cr], ['chipNear', chip, ne],
-      ['chipError', chip, er], ['longError', long, er], ['tsumamiError', tsu, er],
-      ['earlyError', rx, rys[0]], ['earlyNear', rx, rys[1]], ['earlyCritical', rx, rys[2]],
-      ['sCritical', rx, rys[3]],
-      ['lateCritical', rx, rys[4]], ['lateNear', rx, rys[5]], ['lateError', rx, rys[6]],
-    ].map(([name, x, y]) => ({ name, x, y, digits: 4 }));
+    const L = (c, r) => [cols[c], rows[r]], R = r => [rx, rys[r]];
+    const list = o => Object.entries(o).map(([name, [x, y]]) => ({ name, x, y, digits: 4 }));
+    const first = { chipS: L(0, 0), longS: L(1, 0), tsumamiS: L(2, 0), sCritical: R(3) };
+    return {
+      on: list({
+        ...first, chipCritical: L(0, 1), chipNear: L(0, 2), chipError: L(0, 3), longError: L(1, 3), tsumamiError: L(2, 3),
+        earlyError: R(0), earlyNear: R(1), earlyCritical: R(2), lateCritical: R(4), lateNear: R(5), lateError: R(6),
+      }),
+      off: list({
+        ...first, chipNear: L(0, 1), chipError: L(0, 2), longError: L(1, 2), tsumamiError: L(2, 2),
+        earlyError: R(1), earlyNear: R(2), lateNear: R(4), lateError: R(5),
+      }),
+      // 片方の表示のときにだけ数字が入る枠
+      onlyOn: [L(0, 3), L(1, 3), L(2, 3), R(0), R(6)],
+      onlyOff: [L(1, 2), L(2, 2)],
+      always: [L(0, 0), R(3)],
+    };
   }
 
   // 左右の表は同じ数を別の分け方で数えているので、合計が一致しなければ読み間違い
@@ -317,6 +329,19 @@
   }
 
   function readCell(pyr, H, cell, tpl) {
+    const first = readCellAt(pyr, H, cell, tpl);
+    if (first.quality >= 0.85) return first;
+    // 位置合わせのわずかなずれで読みにくいときは、一の位が最もはっきり見える位置にずらして読み直す
+    let best = null;
+    for (const dy of [-1.5, 0, 1.5]) for (const dx of [-1.5, 0, 1.5]) {
+      const m = Math.max(...matchDigit(digitPatch(pyr, H, cell.x + dx, cell.y + dy), tpl));
+      if (!best || m > best.m) best = { m, dx, dy };
+    }
+    const again = readCellAt(pyr, H, { ...cell, x: cell.x + best.dx, y: cell.y + best.dy }, tpl);
+    return again.quality > first.quality ? again : first;
+  }
+
+  function readCellAt(pyr, H, cell, tpl) {
     // 一の位は必ずあるので、その明暗差を基準に上の桁の有無を決める
     const slots = [];
     let unit = 0;
@@ -343,11 +368,20 @@
     return { list, quality };
   }
 
+  // S-CRITICAL表示がオンかどうかを、数字が入っている枠の位置から見分ける
+  function isSCriticalOn(pyr, H, C, tpl) {
+    const look = ([x, y]) => { const im = digitPatch(pyr, H, x, y); return { c: contrast(im), m: Math.max(...matchDigit(im, tpl)) }; };
+    const base = Math.max(...C.always.map(p => look(p).c), 1);
+    const filled = list => list.reduce((a, p) => { const v = look(p); return a + v.m * Math.min(1, v.c / base); }, 0) / list.length;
+    return filled(C.onlyOn) >= filled(C.onlyOff);
+  }
+
   // 左右の表の合計が一致する組み合わせのうち、見た目に最も近いものを選ぶ
   function reconcile(read) {
     const values = {};
     let consistent = true, corrected = false;
     for (const [left, right] of GROUPS) {
+      if (!read[left[0]]) continue;      // S-CRITICAL表示がオフのときは左右のCRITICALの内訳がない
       const names = [...left, ...right];
       let best = null;
       const walk = (i, diff, cost, picked) => {
@@ -401,9 +435,10 @@
       const loc = locate(photo);
       if (!loc || loc.score < 0.45) return { ok: false, score: loc ? loc.score : 0 };
       const cellsRead = {};
-      for (const c of loc.P.L.cells) cellsRead[c.name] = readCell(loc.pyr, loc.H, c, tpl[loc.key]);
+      const on = isSCriticalOn(loc.pyr, loc.H, loc.P.L.cells, tpl[loc.key]);
+      for (const c of loc.P.L.cells[on ? 'on' : 'off']) cellsRead[c.name] = readCell(loc.pyr, loc.H, c, tpl[loc.key]);
       const quality = Math.min(...Object.values(cellsRead).map(c => c.quality));
-      return { ok: true, layout: loc.key, score: loc.score, quality, H: loc.H, box: loc.P.L.box, band: loc.P.L.band, title: loc.P.L.title, ...reconcile(cellsRead) };
+      return { ok: true, sCriticalOn: on, layout: loc.key, score: loc.score, quality, H: loc.H, box: loc.P.L.box, band: loc.P.L.band, title: loc.P.L.title, ...reconcile(cellsRead) };
     }
     return { locate, read };
   }
