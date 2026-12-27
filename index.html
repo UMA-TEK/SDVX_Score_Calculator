@@ -26,7 +26,9 @@ section { margin-top:28px; }
 canvas { display:block; width:100%; margin-top:12px; border-radius:4px; }
 #song { margin-top:16px; }
 #song dt { font-size:.875rem; } #song dd { text-align:left; overflow-wrap:anywhere; }
-#now { display:inline-block; padding:2px 12px; border-radius:6px; background:var(--text); color:#ffe14d; font-size:1.25rem; font-weight:700; font-variant-numeric:tabular-nums; }
+#now { font-size:1.25rem; font-weight:700; font-variant-numeric:tabular-nums; }
+/* 白い背景でも黄色が読めるように、濃い色で縁取る */
+#rank { margin-left:12px; font-size:3.25rem; line-height:1.1; font-weight:700; color:#ffd91a; -webkit-text-stroke:5px var(--text); paint-order:stroke fill; }
 #song dl { grid-template-columns:auto 1fr; align-items:baseline; }
 .row { display:flex; gap:12px; }
 .row > * { flex:1; min-width:0; }
@@ -54,7 +56,7 @@ td input[type=text] { margin:0; text-align:right; }
   <p class="sub">写真はこの端末の中だけで読み取り、どこにも送信も保存もしません。</p>
   <p id="status" role="status"></p>
   <div id="song" hidden>
-    <dl><dt>曲名</dt><dd id="title"></dd><dt>スコア</dt><dd><span id="now"></span></dd></dl>
+    <dl><dt>曲名</dt><dd id="title"></dd><dt>スコア</dt><dd><span id="now"></span><span id="rank"></span></dd></dl>
   </div>
   <canvas id="preview" hidden aria-label="写真から切り出した曲名とノーツ数の表"></canvas>
 
@@ -621,7 +623,8 @@ td input[type=text] { margin:0; text-align:right; }
     box.replaceChildren();
     $('summary').hidden = !c;
     const now = c && C.score(c.total, c.near, c.error);
-    $('now').textContent = c ? fmt(now) + ' ' + C.grade(now) : '-';
+    $('now').textContent = c ? fmt(now) : '-';
+    $('rank').textContent = c ? C.grade(now) : '';
     if (c) {
       $('total').textContent = fmt(c.total);
       $('per').textContent = C.perNear(c.total).toLocaleString('ja-JP', { minimumFractionDigits: 3 }) + '点';
